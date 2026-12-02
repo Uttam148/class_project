@@ -16,6 +16,10 @@ const {
 } = require('./logic');
 
 const { analyzeIssueImage, initializeModel } = require('./ai');
+const {
+  getGuestId, initializeGuestSession, requireGuestId,
+  normalizeGuestError, hasAuthorityRole
+} = require('./guest');
 
 const PORT = process.env.PORT || 4000;
 
@@ -160,7 +164,7 @@ async function getAuthenticatedUser(req) {
    ISSUE → API FORMAT
 ========================================================= */
 
-function rowToIssue(row) {
+function rowToIssue(row, confirmedByYou = false) {
 
   let photoUrl = null;
 
@@ -204,7 +208,9 @@ function rowToIssue(row) {
 
     createdAt: row.created_at,
 
-    updatedAt: row.updated_at
+    updatedAt: row.updated_at,
+
+    confirmedByYou: confirmedByYou === true
 
   };
 }
@@ -494,7 +500,26 @@ async function saveBase64Photo(dataUrl) {
    LIST ISSUES
 ========================================================= */
 
-async function listIssues(query, userId) {
+let guestSchemaCheck;
+
+async function ensureGuestSchema() {
+  if (!guestSchemaCheck) {
+    guestSchemaCheck = Promise.all([
+      supabase.from('issues').select('guest_reporter_id').limit(0),
+      supabase.from('confirmations').select('guest_voter_id').limit(0)
+    ]).then(results => {
+      for (const result of results) if (result.error) throw result.error;
+    }).catch(error => {
+      guestSchemaCheck = undefined;
+      throw normalizeGuestError(error);
+    });
+  }
+  return guestSchemaCheck;
+}
+
+async function listIssues(query, guestId) {
+
+  if (query.mine === 'true' && !guestId) return [];
 
   let request =
     supabase
@@ -505,8 +530,8 @@ async function listIssues(query, userId) {
 
     request =
       request.eq(
-        'reporter_id',
-        userId
+        'guest_reporter_id',
+        guestId
       );
   }
 
@@ -552,7 +577,14 @@ async function listIssues(query, userId) {
     throw error;
   }
 
-  return data.map(rowToIssue);
+  const confirmedIds = new Set();
+  if (guestId && data.length) {
+    const confirmations = await supabase.from('confirmations').select('issue_id')
+      .eq('guest_voter_id', guestId).in('issue_id', data.map(row => row.id));
+    if (confirmations.error) throw confirmations.error;
+    for (const confirmation of confirmations.data) confirmedIds.add(confirmation.issue_id);
+  }
+  return data.map(row => rowToIssue(row, confirmedIds.has(row.id)));
 }
 
 
@@ -560,7 +592,7 @@ async function listIssues(query, userId) {
    CREATE ISSUE + LOCAL IMAGE MODEL
 ========================================================= */
 
-async function createIssue(body, userId) {
+async function createIssue(body, guestId) {
 
   const description =
     (body.description || '').trim();
@@ -574,7 +606,6 @@ async function createIssue(body, userId) {
         'Description is required.'
     };
   }
-
 
   // Location: the place name shown in the form. It is auto-filled from the
   // citizen's coordinates via GET /api/geocode and can be edited or typed by
@@ -659,6 +690,8 @@ async function createIssue(body, userId) {
   /* -------------------------------------------------------
      LOCAL ONNX IMAGE CLASSIFICATION
   ------------------------------------------------------- */
+
+  await ensureGuestSchema();
 
   console.log(
     'Analyzing submitted image with the local civic model...'
@@ -893,7 +926,10 @@ async function createIssue(body, userId) {
           duplicate.id,
 
         voter_id:
-          userId,
+          null,
+
+        guest_voter_id:
+          guestId,
 
         created_at:
           now
@@ -978,7 +1014,7 @@ async function createIssue(body, userId) {
     return {
 
       issue:
-        rowToIssue(updated),
+      rowToIssue(updated, true),
 
       merged:
         true,
@@ -1027,7 +1063,10 @@ async function createIssue(body, userId) {
         issueCode,
 
       reporter_id:
-        userId,
+        null,
+
+      guest_reporter_id:
+        guestId,
 
       category:
         category,
@@ -1075,11 +1114,20 @@ async function createIssue(body, userId) {
     throw insertError;
   }
 
+  // The report's initial confirmation belongs to its guest reporter too.
+  // A unique (issue_id, guest_voter_id) index prevents a second self-confirmation.
+  const { error: initialConfirmationError } = await supabase.from('confirmations').insert({
+    issue_id: created.id, voter_id: null, guest_voter_id: guestId, created_at: now
+  });
+  if (initialConfirmationError && initialConfirmationError.code !== '23505') {
+    throw initialConfirmationError;
+  }
+
 
   return {
 
     issue:
-      rowToIssue(created),
+      rowToIssue(created, true),
 
     merged:
       false,
@@ -1107,8 +1155,10 @@ async function createIssue(body, userId) {
 
 async function confirmIssue(
   issueCode,
-  userId
+  guestId
 ) {
+
+  await ensureGuestSchema();
 
   const {
     data: row,
@@ -1147,7 +1197,10 @@ async function confirmIssue(
         row.id,
 
       voter_id:
-        userId,
+        null,
+
+      guest_voter_id:
+        guestId,
 
       created_at:
         now
@@ -1232,7 +1285,7 @@ async function confirmIssue(
   }
 
 
-  return rowToIssue(updated);
+  return rowToIssue(updated, true);
 }
 
 
@@ -1647,6 +1700,14 @@ const server =
 
       try {
 
+        /* ---------- GUEST SESSION ---------- */
+
+        if (pathname === '/api/session' && req.method === 'GET') {
+          initializeGuestSession(req, res);
+          res.setHeader('Cache-Control', 'no-store');
+          return sendJSON(res, 200, { mode: 'guest' });
+        }
+
         /* ---------- GET ISSUES ---------- */
 
         if (
@@ -1656,33 +1717,19 @@ const server =
             'GET'
         ) {
 
+          // Both My Reports and confirmedByYou vary with the visitor cookie.
+          res.setHeader('Cache-Control', 'private, no-store');
+          res.setHeader('Vary', 'Cookie');
+
           const query =
             Object.fromEntries(
               url.searchParams
             );
 
-          let userId = null;
-
-          if (query.mine === 'true') {
-
-            const user =
-              await getAuthenticatedUser(req);
-
-            if (!user) {
-              throw {
-                status: 401,
-                message: 'Please log in to view your reports.'
-              };
-            }
-
-            userId = user.id;
-          }
-
-
           const result =
             await listIssues(
               query,
-              userId
+              getGuestId(req)
             );
 
 
@@ -1703,15 +1750,7 @@ const server =
             'POST'
         ) {
 
-          const user =
-            await getAuthenticatedUser(req);
-
-          if (!user) {
-            throw {
-              status: 401,
-              message: 'Please log in to submit a report.'
-            };
-          }
+          const guestId = requireGuestId(req);
 
           const body =
             await readJSON(req);
@@ -1720,7 +1759,7 @@ const server =
           const result =
             await createIssue(
               body,
-              user.id
+              guestId
             );
 
 
@@ -1746,22 +1785,14 @@ const server =
             'POST'
         ) {
 
-          const user =
-            await getAuthenticatedUser(req);
-
-          if (!user) {
-            throw {
-              status: 401,
-              message: 'Please log in to confirm a report.'
-            };
-          }
+          const guestId = requireGuestId(req);
 
           const result =
             await confirmIssue(
               decodeURIComponent(
                 confirmMatch[1]
               ),
-              user.id
+              guestId
             );
 
 
@@ -1786,6 +1817,14 @@ const server =
           req.method ===
             'PATCH'
         ) {
+
+          const user = await getAuthenticatedUser(req);
+          if (!user) {
+            throw { status: 401, message: 'Authority authentication is required to update issue status.' };
+          }
+          if (!hasAuthorityRole(user)) {
+            throw { status: 403, message: 'Only authorized municipal staff can update issue status.' };
+          }
 
           const body =
             await readJSON(req);
@@ -1865,10 +1904,9 @@ const server =
         }
 
 
-        /* ---------- CONFIG (public Supabase keys for the frontend client) ---------- */
+        /* ---------- PUBLIC CONFIG ---------- */
 
-        // Only ever returns the ANON key (safe to expose, protected by RLS on the
-        // client side). SUPABASE_SECRET_KEY never leaves this server.
+        // Citizen browsing uses the server-issued guest cookie; no browser Supabase key is needed.
         if (
           pathname === '/api/config' &&
           req.method === 'GET'
@@ -1878,8 +1916,7 @@ const server =
             res,
             200,
             {
-              supabaseUrl: process.env.SUPABASE_URL,
-              supabaseAnonKey: process.env.SUPABASE_ANON_KEY
+              mode: 'guest'
             }
           );
         }
@@ -1938,6 +1975,8 @@ const server =
         );
 
       } catch (error) {
+
+        error = normalizeGuestError(error);
 
         console.error(
           'Request error:',

@@ -1,10 +1,10 @@
 # CivicConnect
 
-Crowdsourced civic issue reporting with Supabase authentication and local ONNX image classification. Citizens submit a photo and location; reports are classified, routed, deduplicated, and prioritised for municipal authorities.
+Crowdsourced civic issue reporting with browser-based guest reporting, Supabase data storage, and local ONNX image classification. Citizens submit a photo and location without creating an account; reports are classified, routed, deduplicated, and prioritised for municipal authorities.
 
 ## Local ML integration status
 
-The backend now runs image inference on CPU with `onnxruntime-node` and `sharp`. No Gemini API key or paid inference API is used. After installation, image inference does not download weights or call an external model service; ONNX Runtime telemetry is disabled before initialization. Supabase authentication, report storage, and the existing geocoding feature still use their network services.
+The backend now runs image inference on CPU with `onnxruntime-node` and `sharp`. No Gemini API key or paid inference API is used. After installation, image inference does not download weights or call an external model service; ONNX Runtime telemetry is disabled before initialization. Supabase report storage and the existing geocoding feature still use their network services.
 
 **Trained civic weights and a reviewed dataset are not included.** The earlier Windows training report was supplied as prose, without its model or dataset. Its reported 2,927 images, 90.71% accuracy, and other metrics have not been reproduced here. Until you train or install compatible artifacts, image analysis returns an actionable HTTP 503 error. The web server can still serve its UI and metadata when Supabase is configured.
 
@@ -17,7 +17,9 @@ npm ci
 cp .env.example .env
 ```
 
-On Windows PowerShell use `Copy-Item .env.example .env`. Fill in `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and `SUPABASE_ANON_KEY` for the existing database/storage schema. Keep the secret key on the server.
+On Windows PowerShell use `Copy-Item .env.example .env`. Fill in `SUPABASE_URL` and `SUPABASE_SECRET_KEY` for the existing database/storage schema. Keep the secret key on the server. A browser Supabase key and account signup configuration are no longer needed.
+
+Apply [supabase/migrations/20261202_guest_reporting.sql](supabase/migrations/20261202_guest_reporting.sql) to the existing project in Supabase's SQL editor before running this version. The migration adds separate guest ownership fields and a per-browser confirmation constraint while retaining existing account foreign keys and reports.
 
 Install matching artifacts as described in [models/README.md](models/README.md), then run:
 
@@ -27,6 +29,14 @@ npm start
 ```
 
 Open <http://localhost:4000>. JPEG, PNG, and WebP images up to 8 MiB and 25 million decoded pixels are supported. Animated images are rejected. `CIVIC_MODEL_PATH` and `CIVIC_MODEL_META_PATH` optionally override artifact locations; relative paths resolve from the process working directory.
+
+## Reporting without an account
+
+The public interface has no login or signup form. On startup, `/api/session` initializes a persistent, HttpOnly, SameSite=Lax visitor cookie. Citizen submission and confirmation requests use that cookie; the database stores its one-way hash in the guest ownership fields rather than pretending it is a Supabase account UUID.
+
+"My Reports" shows reports submitted from the same browser. Clearing cookies or changing browser starts a new guest identity; existing reports remain in the public feed. Confirmation state comes from the database, with a unique guest/issue pair preventing repeat confirmations by that visitor. This is browser-level identity, not verified-person identity.
+
+The public authority queue is read-only. Status changes through `PATCH /api/issues/:code/status` require a Supabase-verified bearer token with `app_metadata.role` set to `authority` or `admin` by a trusted administrator. User-editable `user_metadata` is not used for authorization ([Supabase guidance](https://supabase.com/docs/guides/database/postgres/row-level-security#authjwt)). No public account form is required for citizen reporting.
 
 ## Prepare the Python environment
 
@@ -137,6 +147,6 @@ python -m unittest discover -s ml -p 'test_*.py'
 npm run verify:ml -- test-image.jpg
 ```
 
-`npm test` uses small, explicitly test-only ONNX arithmetic fixtures under `tests/fixtures/`; they are never substituted for production models. It covers native inference, image formats, rejection, calibration, metadata/hash errors, routing, Critical scoring, and HTTP startup/metadata with dummy Supabase configuration. The HTTP test needs localhost socket access. Python tests cover collector dedup/review behaviour, group splitting, integrity, calibration, and transparency preprocessing.
+`npm test` uses small, explicitly test-only ONNX arithmetic fixtures under `tests/fixtures/`; they are never substituted for production models. It covers native inference, image formats, rejection, calibration, metadata/hash errors, routing, Critical scoring, guest reporting, and HTTP startup/metadata. Guest flow tests use a local fake Supabase service; no real accounts or application records are created. HTTP tests need localhost socket access. Python tests cover collector dedup/review behaviour, group splitting, integrity, calibration, and transparency preprocessing.
 
-`verify:ml` checks the installed model across JPEG/PNG/WebP and the backend contract; it is not an accuracy benchmark. Actual held-out quality results come from training's `models/metrics.json`. Full authenticated report creation and Supabase database/storage operations need real credentials and have not been exercised here.
+`verify:ml` checks the installed model across JPEG/PNG/WebP and the backend contract; it is not an accuracy benchmark. Actual held-out quality results come from training's `models/metrics.json`. The guest migration and real Supabase database/storage operations need project access and have not been applied or exercised against a live database here.

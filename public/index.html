@@ -23,10 +23,6 @@
       <button data-view="authority">Authority</button>
       <button data-view="analytics">Analytics</button>
     </nav>
-    <div id="authArea" style="display:flex;align-items:center;gap:10px;margin-left:auto;">
-      <!-- Filled by app.js: either a "Log in / Sign up" button, or the
-           logged-in user's email + a Logout button. -->
-    </div>
   </header>
 
   <main>
@@ -68,7 +64,7 @@
               </div>
             </div>
 
-            <button class="btn-primary" id="btnSubmit">Submit Report</button>
+            <button class="btn-primary" id="btnSubmit" disabled>Submit Report</button>
 
             <div id="pipeline">
               <div class="pstep" data-step="1"><div class="dot">1</div><div><div class="plabel">AI Classification</div><div class="presult" id="p1res">—</div></div></div>
@@ -91,8 +87,8 @@
     <!-- ============ MY REPORTS VIEW ============ -->
     <section class="view" id="view-myreports">
       <div class="eyebrow">Your Submissions</div>
-      <h1 class="page-title">My reports</h1>
-      <p class="page-desc">Reports you've personally submitted, and their current status.</p>
+      <h1 class="page-title">Reports from this browser</h1>
+      <p class="page-desc">Track reports submitted using this browser's stored cookie. Clearing cookies or switching browsers removes access to this list.</p>
 
       <div class="card">
         <div id="myReportsFeed"></div>
@@ -103,7 +99,7 @@
     <section class="view" id="view-authority">
       <div class="eyebrow">Municipal Dashboard</div>
       <h1 class="page-title">Authority queue</h1>
-      <p class="page-desc">Issues sorted by civic priority score. Update status and close the loop with citizens.</p>
+      <p class="page-desc">Issues sorted by civic priority score. Status updates are managed by municipal authorities.</p>
 
       <div class="filters">
         <select id="filterDept"><option value="">All Departments</option></select>
@@ -113,7 +109,7 @@
       <div class="card" style="padding:0;">
         <table>
           <thead>
-            <tr><th>Issue</th><th>Location</th><th>Priority</th><th>Department</th><th>Confirms</th><th>Status</th><th></th></tr>
+            <tr><th>Issue</th><th>Location</th><th>Priority</th><th>Department</th><th>Confirms</th><th>Status</th></tr>
           </thead>
           <tbody id="authTable"></tbody>
         </table>
@@ -147,34 +143,9 @@
 
   </main>
 
-  <!-- ============ AUTH MODAL (Login / Signup) ============ -->
-  <!-- Hidden by default (display:none). app.js shows/hides it and wires up the
-       tab switch, form submit and error messages. Reuses .card so it matches
-       the existing visual style with no changes to styles.css. -->
-  <div id="authModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:1000;align-items:center;justify-content:center;">
-    <div class="card" style="width:340px;max-width:90vw;">
-      <div style="display:flex;gap:10px;margin-bottom:12px;">
-        <button type="button" id="authTabLogin" class="btn-primary" style="flex:1;">Log In</button>
-        <button type="button" id="authTabSignup" style="flex:1;">Sign Up</button>
-      </div>
-
-      <div id="authError" style="color:var(--clay,#c0392b);font-size:13px;margin-bottom:8px;display:none;"></div>
-
-      <label>Email</label>
-      <input type="email" id="authEmail" autocomplete="email" placeholder="you@example.com">
-
-      <label>Password</label>
-      <input type="password" id="authPassword" autocomplete="current-password" placeholder="••••••••">
-
-      <button type="button" class="btn-primary" id="authSubmit" style="width:100%;margin-top:12px;">Log In</button>
-      <button type="button" id="authCancel" style="width:100%;margin-top:8px;">Cancel</button>
-    </div>
-  </div>
-
 </div>
 
 <div class="toast" id="toast"></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

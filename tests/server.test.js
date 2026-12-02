@@ -19,7 +19,7 @@ test('HTTP startup and metadata work without Gemini or model artifacts', async t
     env: {
       ...process.env, PORT: String(port), GEMINI_API_KEY: '',
       SUPABASE_URL: 'http://127.0.0.1:9', SUPABASE_SECRET_KEY: 'test-only-not-a-real-secret',
-      SUPABASE_ANON_KEY: 'test-only-not-a-real-anon-key',
+      SUPABASE_ANON_KEY: '',
       CIVIC_MODEL_PATH: path.join(__dirname, 'fixtures', 'missing.onnx')
     }, stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -50,8 +50,17 @@ test('HTTP startup and metadata work without Gemini or model artifacts', async t
   const configBody = await config.text();
   assert.equal(config.status, 200);
   assert.ok(!configBody.includes('test-only-not-a-real-secret'));
+  assert.deepEqual(JSON.parse(configBody), { mode: 'guest' });
+  const session = await fetch(`${base}/api/session`, { signal: AbortSignal.timeout(3000) });
+  assert.equal(session.status, 200);
+  assert.deepEqual(await session.json(), { mode: 'guest' });
+  assert.match(session.headers.get('set-cookie'), /civic_visitor=/);
+  assert.match(session.headers.get('set-cookie'), /HttpOnly/);
+  assert.match(session.headers.get('set-cookie'), /SameSite=Lax/);
   const homepage = await fetch(base, { signal: AbortSignal.timeout(3000) });
   assert.equal(homepage.status, 200);
-  assert.match(await homepage.text(), /accept="image\/jpeg,image\/png,image\/webp"/);
+  const html = await homepage.text();
+  assert.match(html, /accept="image\/jpeg,image\/png,image\/webp"/);
+  assert.doesNotMatch(html, /authModal|authArea|authTabLogin|supabase\.min\.js/);
   // The test never contacts Supabase or creates application records.
 });

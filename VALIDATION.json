@@ -2,9 +2,9 @@
   "verified_on": "2026-12-02",
   "timezone": "Asia/Kolkata",
   "upstream": "https://github.com/Uttam148/class_project",
-  "base_commit": "01fb564f542421fd90e6eedcf67ec1ff69273a09",
+  "base_commit": "78c61784f9357f31bdfca15c9cf73ad922a6ea17",
   "node_tests": {
-    "passed": 17,
+    "passed": 29,
     "failed": 0,
     "command": "npm test"
   },
@@ -15,7 +15,7 @@
   },
   "syntax_and_diff_checks": "passed",
   "native_inference": "Test-only ONNX fixture passed JPEG/PNG/WebP, rejection, calibration, metadata/hash and missing-weight tests",
-  "http_smoke": "Startup, category metadata, public config and homepage passed using dummy Supabase configuration; no Supabase requests",
+  "http_smoke": "Real server exercised against local fake Supabase REST/storage/auth; guest submission, confirmation, history, migration errors, private cache headers and staff authorization passed",
   "efficientnet_b2_export_smoke": {
     "weights": "random initialization, development smoke only; excluded from this deliverable",
     "pytorch_vs_python_ort_logits_max_abs_diff": 1.6e-10,
@@ -28,8 +28,19 @@
   "civic_accuracy_evaluated": false,
   "supabase_authenticated_workflows_tested": false,
   "remaining_requirements": [
+    "Apply supabase/migrations/20261202_guest_reporting.sql to the actual Supabase project",
     "Trained compatible model artifacts or reviewed images for a new training run",
-    "Real Supabase environment configuration"
+    "Real server-side Supabase URL and secret key"
   ],
-  "publication_status_at_validation": "Local validation snapshot before GitHub publication"
+  "publication_status_at_validation": "Guest updates validated locally before updating the existing feature branch",
+  "upstream_branch": "codex/local-ml-integration",
+  "guest_reporting": {
+    "login_signup_ui_removed": true,
+    "browser_cookie_identity": true,
+    "server_confirmed_vote_state": true,
+    "migration_included": "supabase/migrations/20261202_guest_reporting.sql",
+    "migration_in_memory_postgresql": "passed twice; preserves legacy foreign keys and RLS",
+    "live_migration_applied": false,
+    "live_supabase_tested": false
+  }
 }

@@ -6,141 +6,17 @@ const TRACK_LABELS = { reported: 'Reported', ai_verified: 'AI Verified', assigne
 let META = { departments: [], categories: [], statuses: [] };
 let currentPhotoDataUrl = null;
 
-/* ================================================================
-   AUTH — Supabase client, session tracking, login/signup/logout
-================================================================ */
-
-let supabaseClient = null;
-let currentSession = null; // null when logged out, otherwise Supabase session object
-let authMode = 'login';    // 'login' | 'signup' — which tab is active in the modal
-
-async function initAuth() {
-  const config = await api('/api/config');
-  supabaseClient = window.supabase.createClient(config.supabaseUrl, config.supabaseAnonKey);
-
-  const { data: { session } } = await supabaseClient.auth.getSession();
-  currentSession = session;
-  renderAuthArea();
-
-  supabaseClient.auth.onAuthStateChange((_event, session) => {
-    currentSession = session;
-    renderAuthArea();
-    closeAuthModal();
-    // Re-render feeds so they reflect the now-current user
-    // (a different user may have confirmed different issues on this browser,
-    // and "My Reports" must always show the currently logged-in user's own reports).
-    renderFeed();
-    if (document.getElementById('view-myreports').classList.contains('active')) {
-      renderMyReports();
-    }
-  });
-}
-
-function renderAuthArea() {
-  const el = document.getElementById('authArea');
-  if (currentSession && currentSession.user) {
-    el.innerHTML = `
-      <span style="font-size:13px;color:var(--text-dim,#666);">${escapeHtml(currentSession.user.email)}</span>
-      <button id="btnLogout" type="button">Log Out</button>
-    `;
-    document.getElementById('btnLogout').addEventListener('click', async () => {
-      await supabaseClient.auth.signOut();
-      showToast('Logged out.');
-    });
-  } else {
-    el.innerHTML = `<button id="btnShowAuth" class="btn-primary" type="button">Log In / Sign Up</button>`;
-    document.getElementById('btnShowAuth').addEventListener('click', () => openAuthModal('login'));
-  }
-}
-
-function openAuthModal(mode) {
-  authMode = mode;
-  document.getElementById('authEmail').value = '';
-  document.getElementById('authPassword').value = '';
-  document.getElementById('authError').style.display = 'none';
-  document.getElementById('authError').textContent = '';
-  document.getElementById('authModal').style.display = 'flex';
-  updateAuthTabs();
-}
-
-function closeAuthModal() {
-  document.getElementById('authModal').style.display = 'none';
-}
-
-function updateAuthTabs() {
-  const loginTab = document.getElementById('authTabLogin');
-  const signupTab = document.getElementById('authTabSignup');
-  const submitBtn = document.getElementById('authSubmit');
-
-  if (authMode === 'login') {
-    loginTab.classList.add('btn-primary');
-    signupTab.classList.remove('btn-primary');
-    submitBtn.textContent = 'Log In';
-  } else {
-    signupTab.classList.add('btn-primary');
-    loginTab.classList.remove('btn-primary');
-    submitBtn.textContent = 'Sign Up';
-  }
-}
-
-document.getElementById('authTabLogin').addEventListener('click', () => { authMode = 'login'; updateAuthTabs(); });
-document.getElementById('authTabSignup').addEventListener('click', () => { authMode = 'signup'; updateAuthTabs(); });
-document.getElementById('authCancel').addEventListener('click', closeAuthModal);
-
-document.getElementById('authSubmit').addEventListener('click', async () => {
-  const email = document.getElementById('authEmail').value.trim();
-  const password = document.getElementById('authPassword').value;
-  const errEl = document.getElementById('authError');
-  errEl.style.display = 'none';
-
-  if (!email || !password) {
-    errEl.textContent = 'Email and password are required.';
-    errEl.style.display = 'block';
-    return;
-  }
-
-  try {
-    if (authMode === 'signup') {
-      const { error } = await supabaseClient.auth.signUp({ email, password });
-      if (error) throw error;
-      showToast('Signup successful! Check your email to confirm, then log in.');
-      closeAuthModal();
-    } else {
-      const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
-      if (error) throw error;
-      showToast('Logged in.');
-      // onAuthStateChange handles closing the modal + re-rendering
-    }
-  } catch (err) {
-    errEl.textContent = err.message;
-    errEl.style.display = 'block';
-  }
-});
-
-// "Confirmed" tracking, scoped to the real logged-in user id (instead of a
-// fake per-browser voter id), so it can't mix up different accounts sharing
-// the same browser.
-function getConfirmedSet() {
-  if (!currentSession) return new Set();
-  try { return new Set(JSON.parse(localStorage.getItem('civicconnect_confirmed_' + currentSession.user.id) || '[]')); }
-  catch { return new Set(); }
-}
-function addConfirmed(issueId) {
-  if (!currentSession) return;
-  const s = getConfirmedSet(); s.add(issueId);
-  localStorage.setItem('civicconnect_confirmed_' + currentSession.user.id, JSON.stringify([...s]));
-}
+// The server identifies this browser with an HttpOnly cookie. Identity and
+// confirmation records stay on the server; no account or browser token is needed.
+let guestSessionReady = false;
 
 /* ================================================================
-   API helper — attaches the logged-in user's token when present
+   API helper — sends this browser's same-origin cookie
 ================================================================ */
 
 async function api(path, opts = {}) {
   const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
-  if (currentSession && currentSession.access_token) {
-    headers['Authorization'] = `Bearer ${currentSession.access_token}`;
-  }
-  const res = await fetch(path, { ...opts, headers });
+  const res = await fetch(path, { ...opts, headers, credentials: 'same-origin' });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'Request failed');
   return data;
@@ -326,10 +202,8 @@ document.getElementById('btnLocate').addEventListener('click', function () {
 
 /* ---------------- Submit ---------------- */
 document.getElementById('btnSubmit').addEventListener('click', async () => {
-  // Reports must be tied to a real logged-in user (see server-side auth).
-  if (!currentSession) {
-    showToast('Please log in to submit a report.');
-    openAuthModal('login');
+  if (!guestSessionReady) {
+    showToast('This browser is still connecting. Please refresh if it does not finish.');
     return;
   }
 
@@ -362,7 +236,6 @@ document.getElementById('btnSubmit').addEventListener('click', async () => {
     await animateStep(3, `Score: ${result.issue.priority}/99 — factors: severity, confirmations, duration`);
     await animateStep(4, result.pipeline.routing);
 
-    if (result.merged) addConfirmed(result.issue.id);
     showToast(result.merged ? `Report merged into ${result.issue.id} — priority updated.` : `Report ${result.issue.id} submitted and saved to database.`);
 
     document.getElementById('inDesc').value = '';
@@ -375,7 +248,7 @@ document.getElementById('btnSubmit').addEventListener('click', async () => {
 
     await renderFeed();
 
-    // Keep "My Reports" fresh if the user happens to already be on that tab
+    // Keep this browser's reports fresh if that tab is already active
     // (unlikely right after a Citizen-view submit, but cheap to keep correct).
     if (document.getElementById('view-myreports').classList.contains('active')) {
       renderMyReports();
@@ -401,7 +274,6 @@ async function renderFeed() {
   const el = document.getElementById('issueFeed');
   const issues = await api('/api/issues');
   if (issues.length === 0) { el.innerHTML = '<div class="empty">No reports yet — submit the first one.</div>'; return; }
-  const confirmed = getConfirmedSet();
   el.innerHTML = issues.map((issue) => {
     const stepIdx = TRACK_STEPS.indexOf(issue.status);
     const track = TRACK_STEPS.map((s, i) => `
@@ -410,7 +282,7 @@ async function renderFeed() {
         <div class="tdot"></div>
         <div class="tlabel">${TRACK_LABELS[s]}</div>
       </div>`).join('');
-    const voted = confirmed.has(issue.id);
+    const voted = issue.confirmedByYou === true;
     return `
     <div class="issue">
       <div class="issue-top">
@@ -436,20 +308,14 @@ async function renderFeed() {
 
   el.querySelectorAll('.upvote:not(.voted)').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      // Confirmations must also be tied to a real logged-in user.
-      if (!currentSession) {
-        showToast('Please log in to confirm a report.');
-        openAuthModal('login');
-        return;
-      }
+      btn.disabled = true;
       try {
         const updated = await api(`/api/issues/${encodeURIComponent(btn.dataset.id)}/confirm`, {
           method: 'POST', body: JSON.stringify({}),
         });
-        addConfirmed(updated.id);
         showToast(`Confirmed ${updated.id} — priority recalculated to ${updated.priority}.`);
-        renderFeed();
-      } catch (err) { showToast(err.message); }
+        await renderFeed();
+      } catch (err) { btn.disabled = false; showToast(err.message); }
     });
   });
 }
@@ -458,18 +324,13 @@ async function renderFeed() {
 async function renderMyReports() {
   const el = document.getElementById('myReportsFeed');
 
-  if (!currentSession) {
-    el.innerHTML = '<div class="empty">Please log in to see your reports.</div>';
-    return;
-  }
-
   el.innerHTML = '<div class="empty">Loading…</div>';
 
   try {
     const issues = await api('/api/issues?mine=true');
 
     if (issues.length === 0) {
-      el.innerHTML = '<div class="empty">You haven\'t submitted any reports yet.</div>';
+      el.innerHTML = '<div class="empty">No reports have been submitted from this browser yet.</div>';
       return;
     }
 
@@ -520,7 +381,7 @@ async function renderAuthority() {
   const list = await api('/api/issues?' + params.toString());
   const el = document.getElementById('authTable');
 
-  if (list.length === 0) { el.innerHTML = `<tr><td colspan="7" class="empty">No matching issues.</td></tr>`; return; }
+  if (list.length === 0) { el.innerHTML = `<tr><td colspan="6" class="empty">No matching issues.</td></tr>`; return; }
 
   el.innerHTML = list.map((issue) => `
     <tr>
@@ -533,25 +394,9 @@ async function renderAuthority() {
       <td><span class="dept-pill">${issue.department}</span></td>
       <td class="mono">${issue.confirms}</td>
       <td><span class="stamp ${issue.status}">${TRACK_LABELS[issue.status]}</span></td>
-      <td>
-        <select class="status-select" data-id="${issue.id}">
-          ${TRACK_STEPS.map((s) => `<option value="${s}" ${s === issue.status ? 'selected' : ''}>${TRACK_LABELS[s]}</option>`).join('')}
-        </select>
-      </td>
     </tr>
   `).join('');
 
-  el.querySelectorAll('.status-select').forEach((sel) => {
-    sel.addEventListener('change', async () => {
-      try {
-        const updated = await api(`/api/issues/${encodeURIComponent(sel.dataset.id)}/status`, {
-          method: 'PATCH', body: JSON.stringify({ status: sel.value }),
-        });
-        showToast(`${updated.id} marked as "${TRACK_LABELS[updated.status]}"${updated.status === 'resolved' ? ' — awaiting citizen verification.' : ''}`);
-        renderAuthority();
-      } catch (err) { showToast(err.message); }
-    });
-  });
 }
 document.getElementById('filterDept').addEventListener('change', renderAuthority);
 document.getElementById('filterStatus').addEventListener('change', renderAuthority);
@@ -601,7 +446,18 @@ function showToast(msg) {
 
 /* ---------------- Boot ---------------- */
 (async function init() {
-  await initAuth();
-  await loadMeta();
-  await renderFeed();
+  const submit = document.getElementById('btnSubmit');
+  submit.disabled = true;
+  try {
+    const session = await api('/api/session');
+    if (session.mode !== 'guest') throw new Error('This browser session could not be started.');
+    await loadMeta();
+    await renderFeed();
+    guestSessionReady = true;
+    submit.disabled = false;
+  } catch (err) {
+    const message = `Could not start CivicConnect: ${err.message}. Please refresh to try again.`;
+    document.getElementById('issueFeed').innerHTML = `<div class="empty">${escapeHtml(message)}</div>`;
+    showToast(message);
+  }
 })();
