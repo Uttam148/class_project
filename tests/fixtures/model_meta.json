@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "architecture": "efficientnet_b2",
+  "classes": [
+    "Pothole",
+    "Garbage / Waste",
+    "Streetlight",
+    "Water Leakage",
+    "Damaged Road",
+    "Open Manhole",
+    "Broken Traffic Signal",
+    "Fallen Tree",
+    "Blocked Drain",
+    "Damaged Public Bench",
+    "Exposed Electrical Wiring",
+    "Non-Civic"
+  ],
+  "non_civic_index": 11,
+  "input": {
+    "name": "input",
+    "size": 260,
+    "mean": [
+      0,
+      0,
+      0
+    ],
+    "std": [
+      1,
+      1,
+      1
+    ],
+    "resize": "stretch",
+    "color": "RGB",
+    "layout": "NCHW"
+  },
+  "outputs": {
+    "logits": "logits",
+    "cam": "cam"
+  },
+  "temperature": 1,
+  "thresholds": {
+    "min_confidence": 0.6,
+    "min_margin": 0.1,
+    "non_civic": 0.5
+  },
+  "model_sha256": "da3cbb998c7b2a88039477be98e07ae1ed98e29be0202efaad4434a36bac6730",
+  "test_only": "Deterministic RGB arithmetic, not trained civic recognition"
+}

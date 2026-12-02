@@ -174,6 +174,11 @@ document.getElementById('fileDrop').addEventListener('click', () => document.get
 document.getElementById('fileInput').addEventListener('change', (e) => {
   const file = e.target.files[0];
   if (!file) return;
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024) {
+    e.target.value = '';
+    showToast('Choose a JPEG, PNG, or WebP image smaller than 8MB.');
+    return;
+  }
   const reader = new FileReader();
   reader.onload = () => {
     currentPhotoDataUrl = reader.result;
@@ -354,7 +359,7 @@ document.getElementById('btnSubmit').addEventListener('click', async () => {
 
     await animateStep(1, result.pipeline.classification);
     await animateStep(2, result.pipeline.duplicate);
-    await animateStep(3, `Score: ${result.issue.priority}/99 — factors: severity, confirmations, duration, impact`);
+    await animateStep(3, `Score: ${result.issue.priority}/99 — factors: severity, confirmations, duration`);
     await animateStep(4, result.pipeline.routing);
 
     if (result.merged) addConfirmed(result.issue.id);

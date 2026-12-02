@@ -1,5 +1,20 @@
 node_modules/
 .env
+.env.*
+!.env.example
 *.db
 *.sqlite
 *.sqlite3
+ml/.venv/
+ml/data/
+ml/dataset/
+ml/runs/
+ml/manifest.csv
+ml/sources.csv
+__pycache__/
+*.pyc
+# Trained artifacts are distributed separately.
+models/*.onnx
+models/model_meta.json
+models/metrics.json
+*.pt

@@ -1,0 +1,35 @@
+{
+  "verified_on": "2026-12-02",
+  "timezone": "Asia/Kolkata",
+  "upstream": "https://github.com/Uttam148/class_project",
+  "base_commit": "01fb564f542421fd90e6eedcf67ec1ff69273a09",
+  "node_tests": {
+    "passed": 17,
+    "failed": 0,
+    "command": "npm test"
+  },
+  "python_tests": {
+    "passed": 13,
+    "failed": 0,
+    "command": "python -m unittest discover -s ml -p 'test_*.py'"
+  },
+  "syntax_and_diff_checks": "passed",
+  "native_inference": "Test-only ONNX fixture passed JPEG/PNG/WebP, rejection, calibration, metadata/hash and missing-weight tests",
+  "http_smoke": "Startup, category metadata, public config and homepage passed using dummy Supabase configuration; no Supabase requests",
+  "efficientnet_b2_export_smoke": {
+    "weights": "random initialization, development smoke only; excluded from this deliverable",
+    "pytorch_vs_python_ort_logits_max_abs_diff": 1.6e-10,
+    "pytorch_vs_python_ort_cam_max_abs_diff": 3.64e-09,
+    "node_ort_loading_and_three_image_formats": "passed",
+    "head_and_backbone_optimizer_smoke": "passed on CPU with synthetic batch of two"
+  },
+  "trained_civic_model_included": false,
+  "reviewed_dataset_included": false,
+  "civic_accuracy_evaluated": false,
+  "supabase_authenticated_workflows_tested": false,
+  "remaining_requirements": [
+    "Trained compatible model artifacts or reviewed images for a new training run",
+    "Real Supabase environment configuration"
+  ],
+  "publication_status_at_validation": "Local validation snapshot before GitHub publication"
+}

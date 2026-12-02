@@ -1,43 +1,22 @@
-require("dotenv").config();
+'use strict';
 
-const fs = require("fs");
-const { analyzeIssueImage } = require("./ai");
+require('dotenv').config({ quiet: true });
+const fs = require('node:fs/promises');
+const path = require('node:path');
 
-async function test() {
-    try {
-        const imagePath = process.argv[2];
-
-        if (!imagePath) {
-            console.log("Usage: node test-ai.js <image-path>");
-            process.exit(1);
-        }
-
-        if (!fs.existsSync(imagePath)) {
-            console.log("Image file not found:", imagePath);
-            process.exit(1);
-        }
-
-        const imageBuffer = fs.readFileSync(imagePath);
-
-        const mimeType =
-            imagePath.toLowerCase().endsWith(".png")
-                ? "image/png"
-                : "image/jpeg";
-
-        console.log("Analyzing image...");
-
-        const result = await analyzeIssueImage(
-            imageBuffer,
-            mimeType
-        );
-
-        console.log("\nGemini result:");
-        console.log(JSON.stringify(result, null, 2));
-
-    } catch (error) {
-        console.error("\nAI test failed:");
-        console.error(error.message);
-    }
+async function main() {
+  const imagePath = process.argv[2];
+  if (!imagePath) throw new Error('Usage: node test-ai.js <image.jpg|image.png|image.webp>');
+  const mimeType = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' }[
+    path.extname(imagePath).toLowerCase()
+  ];
+  if (!mimeType) throw new Error('Supported image extensions: .jpg, .jpeg, .png, .webp');
+  const { analyzeIssueImage } = require('./ai');
+  const result = await analyzeIssueImage(await fs.readFile(imagePath), mimeType);
+  console.log(JSON.stringify(result, null, 2));
 }
 
-test();
+main().catch(error => {
+  console.error(`Local AI test failed: ${error.message}`);
+  process.exitCode = 1;
+});

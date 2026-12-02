@@ -87,6 +87,8 @@ select:focus,textarea:focus,input:focus{outline:2px solid var(--amber);outline-o
 .sev.low .bar:nth-child(1){background:var(--green);}
 .sev.medium .bar:nth-child(1),.sev.medium .bar:nth-child(2){background:var(--amber);}
 .sev.high .bar:nth-child(1),.sev.high .bar:nth-child(2),.sev.high .bar:nth-child(3){background:var(--clay);}
+.sev.critical{color:#9E1C28;font-weight:600;}
+.sev.critical .bar{background:#9E1C28;}
 
 .issue{border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin-bottom:10px;background:#fff;}
 .issue-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;}

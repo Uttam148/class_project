@@ -1,5 +1,5 @@
 // server.js — CivicConnect backend
-// Node.js HTTP server + Supabase + Gemini AI
+// Node.js HTTP server + Supabase + local ONNX image classification
 
 const http = require('http');
 const fs = require('fs');
@@ -15,7 +15,7 @@ const {
   daysBetween
 } = require('./logic');
 
-const { analyzeIssueImage } = require('./ai');
+const { analyzeIssueImage, initializeModel } = require('./ai');
 
 const PORT = process.env.PORT || 4000;
 
@@ -557,7 +557,7 @@ async function listIssues(query, userId) {
 
 
 /* =========================================================
-   CREATE ISSUE + GEMINI AI
+   CREATE ISSUE + LOCAL IMAGE MODEL
 ========================================================= */
 
 async function createIssue(body, userId) {
@@ -581,7 +581,7 @@ async function createIssue(body, userId) {
   // hand. It is stored in the existing `ward` column so duplicate detection,
   // filtering and analytics keep working unchanged. `body.ward` is still
   // accepted so older clients don't break. Checked here, before the photo and
-  // Gemini work, so a missing location doesn't cost an AI call.
+  // Model inference, so a missing location is rejected before processing an image.
   const ward = sanitizeLocationName(
     body.location !== undefined ? body.location : body.ward
   );
@@ -618,7 +618,7 @@ async function createIssue(body, userId) {
 
   const imageMatch =
     body.photo.match(
-      /^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,(.+)$/
+      /^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/]+={0,2})$/
     );
 
 
@@ -627,13 +627,13 @@ async function createIssue(body, userId) {
     throw {
       status: 400,
       message:
-        'Invalid image format.'
+        'Use a JPEG, PNG, or WebP image.'
     };
   }
 
 
   const mimeType =
-    imageMatch[1];
+    imageMatch[1] === 'image/jpg' ? 'image/jpeg' : imageMatch[1];
 
 
   const imageBuffer =
@@ -657,11 +657,11 @@ async function createIssue(body, userId) {
 
 
   /* -------------------------------------------------------
-     GEMINI AI
+     LOCAL ONNX IMAGE CLASSIFICATION
   ------------------------------------------------------- */
 
   console.log(
-    'Analyzing submitted image with Gemini...'
+    'Analyzing submitted image with the local civic model...'
   );
 
 
@@ -673,7 +673,7 @@ async function createIssue(body, userId) {
 
 
   console.log(
-    'Gemini result:',
+    'Local model result:',
     aiResult
   );
 
@@ -799,7 +799,7 @@ async function createIssue(body, userId) {
 
 
   /*
-   * If Gemini creates a new category such as:
+   * For compatibility with a future model returning an additional category:
    *
    * Open Manhole
    * Fallen Tree
@@ -1395,7 +1395,7 @@ async function analytics() {
   const highSeverityOpen =
     all.filter(
       issue =>
-        issue.severity === 'high' &&
+        ['high', 'critical'].includes(issue.severity) &&
         issue.status !== 'resolved'
     ).length;
 
@@ -1984,6 +1984,10 @@ server.listen(
     console.log(
       `\nCivicConnect running → http://localhost:${PORT}\n`
     );
+
+    initializeModel()
+      .then(() => console.log('Local civic model ready (CPU inference).'))
+      .catch(error => console.warn(error.message));
 
   }
 );
